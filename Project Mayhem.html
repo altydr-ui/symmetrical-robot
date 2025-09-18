@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Mayhem Gym Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d0d0d;
+            color: #f5f5f5;
+        }
+        /* Custom scrollbar styling for a more gritty feel */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #2b2b2b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4a4a4a;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #6b6b6b;
+        }
+        .message-box {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(255, 255, 255, 0.95);
+            color: #0d0d0d;
+            padding: 2rem;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            z-index: 1000;
+            max-width: 90%;
+            text-align: center;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center p-4">
+
+    <!-- Loading state indicator -->
+    <div id="loadingIndicator" class="absolute inset-0 flex items-center justify-center bg-zinc-900 bg-opacity-75 z-50 transition-opacity duration-300">
+        <div class="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-red-500"></div>
+    </div>
+    
+    <main class="w-full max-w-2xl bg-zinc-900 p-6 rounded-xl shadow-lg border border-zinc-700">
+        <h1 class="text-4xl md:text-5xl font-bold text-red-500 text-center mb-2 tracking-wide uppercase">Project Mayhem</h1>
+        <p class="text-center text-sm text-zinc-400 mb-6">"The first rule of Project Mayhem is you do not ask questions."</p>
+        
+        <!-- User ID display -->
+        <div id="userIdContainer" class="text-center text-xs text-zinc-500 mb-4 break-all"></div>
+
+        <!-- Workout day selection buttons -->
+        <div class="flex justify-center gap-2 mb-8 flex-wrap">
+            <button id="mondayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Monday</button>
+            <button id="tuesdayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Tuesday</button>
+            <button id="wednesdayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Wednesday</button>
+            <button id="thursdayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Thursday</button>
+            <button id="fridayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Friday</button>
+            <button id="saturdayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Saturday</button>
+            <button id="sundayBtn" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-red-500 hover:text-white transition-colors duration-200 text-sm md:text-base">Sunday</button>
+        </div>
+
+        <!-- Workout input form section -->
+        <section id="workoutSection" class="bg-zinc-800 p-4 rounded-xl shadow-inner mb-8 transition-all duration-300">
+            <p class="text-center text-zinc-400">Select a workout day to begin.</p>
+        </section>
+
+        <!-- Workout history section -->
+        <section>
+            <h2 class="text-2xl font-bold mb-4 text-red-500 text-center">History</h2>
+            <div id="historyList" class="space-y-4">
+                <p class="text-center text-zinc-400">Workout history will appear here.</p>
+            </div>
+        </section>
+
+    </main>
+    
+    <!-- Message Box for user feedback (instead of alert) -->
+    <div id="messageBox" class="hidden message-box">
+        <p id="messageText" class="text-lg font-semibold mb-4"></p>
+        <button id="messageClose" class="px-4 py-2 rounded-lg bg-zinc-700 text-white hover:bg-red-500 transition-colors">OK</button>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, setDoc, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Set Firebase log level for debugging.
+        setLogLevel('debug');
+
+        // Global variables provided by the canvas environment.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // UI elements
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const userIdContainer = document.getElementById('userIdContainer');
+        const mondayBtn = document.getElementById('mondayBtn');
+        const tuesdayBtn = document.getElementById('tuesdayBtn');
+        const wednesdayBtn = document.getElementById('wednesdayBtn');
+        const thursdayBtn = document.getElementById('thursdayBtn');
+        const fridayBtn = document.getElementById('fridayBtn');
+        const saturdayBtn = document.getElementById('saturdayBtn');
+        const sundayBtn = document.getElementById('sundayBtn');
+        const workoutSection = document.getElementById('workoutSection');
+        const historyList = document.getElementById('historyList');
+        const messageBox = document.getElementById('messageBox');
+        const messageText = document.getElementById('messageText');
+        const messageCloseButton = document.getElementById('messageClose');
+
+        // Workout data based on the provided images
+        const workouts = {
+            'Monday': [
+                { name: 'Push-ups', description: '3 sets of 25 reps' },
+                { name: 'Bench Press', description: '25, 15, and 8 reps @ 165, 195, 225 lbs' },
+                { name: 'Nautilus Press', description: '15 reps @ 80, 100, 130 lbs' },
+                { name: 'Incline Press', description: '15 reps @ 80, 100, 130 lbs' },
+                { name: 'Pec Deck', description: '15 reps @ 60, 70, 80 lbs' },
+            ],
+            'Tuesday': [
+                { name: 'Pull-ups', description: '25 total, 3 sets to fatigue' },
+                { name: 'Seated Rows', description: '3 sets @ 75, 80, 85 lbs' },
+                { name: 'Lat Pull Downs', description: '3 sets @ 135, 150, 165 lbs' },
+                { name: 'T-bar Rows', description: '3 sets @ 80, 95, 110 lbs' },
+            ],
+            'Wednesday': [
+                { name: 'Arnold Press', description: '3 sets @ 55 lbs' },
+                { name: 'Laterals', description: '3 sets @ 30 lbs' },
+                { name: 'Front Raises', description: '3 sets @ 25 lbs' },
+            ],
+            'Thursday': [
+                { name: 'Preacher Curls', description: '3 sets @ 60, 80, 95 lbs' },
+                { name: 'EZ Curls Cable', description: '3 sets @ 50, 65, 80 lbs' },
+                { name: 'Hammer Curls', description: '3 sets @ 30, 45, 55 lbs' },
+                { name: 'Push Downs', description: '3 sets @ 70, 85, 100 lbs' },
+            ],
+            'Friday': [
+                { name: 'Treadmill', description: '1 hour at 80-90% MHR' },
+            ],
+            'Saturday': [], // Swapped with Sunday
+            'Sunday': [ // Swapped with Saturday
+                { name: 'Treadmill', description: '1 hour at 80-90% MHR' },
+            ],
+        };
+
+        let selectedDay = null;
+
+        // Custom message box function
+        function showMessage(message) {
+            messageText.textContent = message;
+            messageBox.classList.remove('hidden');
+            messageCloseButton.onclick = () => messageBox.classList.add('hidden');
+        }
+
+        // Render workout form for a selected day
+        function renderWorkout(day) {
+            selectedDay = day;
+            workoutSection.innerHTML = ''; // Clear previous content
+
+            const dayHeading = document.createElement('h2');
+            dayHeading.className = 'text-xl font-bold text-red-400 mb-4';
+            dayHeading.textContent = `Logging: ${day}`;
+            workoutSection.appendChild(dayHeading);
+
+            // Special case for Saturday (rest day)
+            if (day === 'Saturday') {
+                workoutSection.innerHTML = '<p class="text-center text-zinc-400">Time for rest and recovery. You\'ve earned it!</p>';
+                return;
+            }
+
+            // Special case for cardio days
+            if (day === 'Friday' || day === 'Sunday') {
+                const form = document.createElement('div');
+                form.className = 'bg-zinc-700 p-4 rounded-lg mb-4';
+                form.innerHTML = `
+                    <h3 class="text-lg font-semibold mb-2">Cardio: Treadmill</h3>
+                    <p class="text-sm text-zinc-400 mb-2">Goal: 1 hour at 80-90% MHR</p>
+                    <textarea id="cardioNotes" placeholder="Log your time, distance, and feeling" class="w-full h-32 px-3 py-2 bg-zinc-600 text-zinc-200 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-red-500"></textarea>
+                    <button id="saveCardio" class="w-full mt-4 px-4 py-2 rounded-lg bg-red-600 text-white font-bold hover:bg-red-500 transition-colors">
+                        Save Cardio
+                    </button>
+                `;
+                workoutSection.appendChild(form);
+                document.getElementById('saveCardio').addEventListener('click', async () => {
+                    const notes = document.getElementById('cardioNotes').value;
+                    await saveWorkout(day, 'Treadmill', { notes: notes });
+                });
+                return;
+            }
+
+            workouts[day].forEach((exercise, exerciseIndex) => {
+                const form = document.createElement('div');
+                form.className = 'bg-zinc-700 p-4 rounded-lg mb-4';
+                form.innerHTML = `
+                    <h3 class="text-lg font-semibold mb-2">${exercise.name}</h3>
+                    <p class="text-sm text-zinc-400 mb-2">Target: ${exercise.description}</p>
+                    <div class="sets-container space-y-2 mb-4"></div>
+                    <button class="add-set-button w-full px-4 py-2 rounded-lg bg-zinc-600 text-white font-bold hover:bg-zinc-500 transition-colors">
+                        Add Set
+                    </button>
+                    <button class="save-button w-full mt-4 px-4 py-2 rounded-lg bg-red-600 text-white font-bold hover:bg-red-500 transition-colors">
+                        Save
+                    </button>
+                `;
+                workoutSection.appendChild(form);
+
+                const setsContainer = form.querySelector('.sets-container');
+                const addSetButton = form.querySelector('.add-set-button');
+                const saveButton = form.querySelector('.save-button');
+
+                let setCounter = 0;
+
+                const createSetElement = () => {
+                    const setDiv = document.createElement('div');
+                    setDiv.className = 'flex items-center space-x-2';
+                    const currentSet = ++setCounter;
+                    setDiv.innerHTML = `
+                        <span class="text-zinc-400 font-bold">Set ${currentSet}:</span>
+                        <input type="number" placeholder="Reps" class="w-full px-3 py-2 bg-zinc-600 text-zinc-200 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-red-500" data-field="reps">
+                        <input type="number" placeholder="Weight (kg)" class="w-full px-3 py-2 bg-zinc-600 text-zinc-200 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-red-500" data-field="weight">
+                        <button class="delete-set-button px-2 py-1 bg-red-600 text-white rounded-lg hover:bg-red-500 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    `;
+                    setDiv.querySelector('.delete-set-button').addEventListener('click', () => {
+                        setDiv.remove();
+                    });
+                    setsContainer.appendChild(setDiv);
+                };
+
+                // Add an initial set
+                createSetElement();
+
+                addSetButton.addEventListener('click', createSetElement);
+
+                saveButton.addEventListener('click', async () => {
+                    const sets = [];
+                    const setInputs = setsContainer.querySelectorAll('div');
+                    setInputs.forEach(setDiv => {
+                        const reps = setDiv.querySelector('[data-field="reps"]').value;
+                        const weight = setDiv.querySelector('[data-field="weight"]').value;
+                        if (reps || weight) {
+                            sets.push({ reps, weight });
+                        }
+                    });
+                    if (sets.length > 0) {
+                        await saveWorkout(day, exercise.name, sets);
+                    } else {
+                        showMessage('Please enter at least one set to save.');
+                    }
+                });
+            });
+        }
+
+        // Save workout data to Firestore
+        async function saveWorkout(day, exerciseName, data) {
+            if (!userId) {
+                showMessage('Authentication failed. Please reload the page.');
+                return;
+            }
+
+            try {
+                // Private collection path
+                const userWorkoutCollection = collection(db, `artifacts/${appId}/users/${userId}/workouts`);
+                await addDoc(userWorkoutCollection, {
+                    day: day,
+                    exercise: exerciseName,
+                    data: JSON.stringify(data), // Serialize complex data
+                    timestamp: serverTimestamp()
+                });
+                showMessage('Workout saved!');
+            } catch (e) {
+                console.error('Error saving workout:', e);
+                showMessage('Error saving workout. Please try again.');
+            }
+        }
+
+        // Fetch and render workout history from Firestore
+        function fetchHistory() {
+            if (!userId) {
+                return;
+            }
+            try {
+                // Private collection path
+                const userWorkoutCollection = collection(db, `artifacts/${appId}/users/${userId}/workouts`);
+                onSnapshot(userWorkoutCollection, (snapshot) => {
+                    const workouts = [];
+                    snapshot.forEach(doc => {
+                        workouts.push({ id: doc.id, ...doc.data() });
+                    });
+                    
+                    // Sort workouts in memory by timestamp in descending order
+                    workouts.sort((a, b) => {
+                      if (!a.timestamp || !b.timestamp) return 0;
+                      return b.timestamp.toMillis() - a.timestamp.toMillis();
+                    });
+                    
+                    renderHistory(workouts);
+                }, (error) => {
+                    console.error("Error fetching history:", error);
+                    showMessage("Error fetching history. Check console for details.");
+                });
+            } catch (e) {
+                console.error("Failed to set up onSnapshot:", e);
+                showMessage("Failed to load history. Authentication may be incomplete.");
+                // Ensure a safe return path after logging the error
+                return;
+            }
+        }
+
+        // Render history list
+        function renderHistory(workouts) {
+            historyList.innerHTML = ''; // Clear previous content
+            if (workouts.length === 0) {
+                historyList.innerHTML = '<p class="text-center text-zinc-400">No workouts logged yet.</p>';
+                return;
+            }
+
+            workouts.forEach(workout => {
+                const date = workout.timestamp ? new Date(workout.timestamp.seconds * 1000).toLocaleString() : 'N/A';
+                const historyItem = document.createElement('div');
+                historyItem.className = 'bg-zinc-800 p-4 rounded-xl border border-zinc-700';
+
+                let details = '';
+                try {
+                    const parsedData = JSON.parse(workout.data);
+                    if (parsedData.notes) {
+                        details = `<p class="text-zinc-300">Notes: ${parsedData.notes}</p>`;
+                    } else if (Array.isArray(parsedData)) {
+                        details = parsedData.map((set, index) =>
+                            `<p class="text-zinc-300">Set ${index + 1}: ${set.reps || 'N/A'} reps @ ${set.weight || 'N/A'} kg</p>`
+                        ).join('');
+                    } else if (parsedData.set1) {
+                        details = `
+                            <p class="text-zinc-300">Set 1: ${parsedData.set1.reps || 'N/A'} reps @ ${parsedData.set1.weight || 'N/A'} kg</p>
+                            <p class="text-zinc-300">Set 2: ${parsedData.set2.reps || 'N/A'} reps @ ${parsedData.set2.weight || 'N/A'} kg</p>
+                            <p class="text-zinc-300">Set 3: ${parsedData.set3.reps || 'N/A'} reps @ ${parsedData.set3.weight || 'N/A'} kg</p>
+                        `;
+                    } else {
+                        details = `<p class="text-zinc-300">Sets: ${parsedData.sets || 'N/A'}, Reps: ${parsedData.reps || 'N/A'}, Weight: ${parsedData.weight || 'N/A'} kg</p>`;
+                    }
+                } catch (e) {
+                    console.error("Failed to parse workout data:", e);
+                    details = `<p class="text-zinc-300">Data could not be displayed. See console for error.</p>`;
+                }
+                
+                historyItem.innerHTML = `
+                    <p class="text-sm text-zinc-400 mb-1">${date}</p>
+                    <h3 class="text-lg font-bold text-red-500">${workout.exercise} (${workout.day})</h3>
+                    ${details}
+                `;
+                historyList.appendChild(historyItem);
+            });
+        }
+
+        // Event listeners for day selection buttons
+        mondayBtn.addEventListener('click', () => renderWorkout('Monday'));
+        tuesdayBtn.addEventListener('click', () => renderWorkout('Tuesday'));
+            wednesdayBtn.addEventListener('click', () => renderWorkout('Wednesday'));
+        thursdayBtn.addEventListener('click', () => renderWorkout('Thursday'));
+        fridayBtn.addEventListener('click', () => renderWorkout('Friday'));
+        saturdayBtn.addEventListener('click', () => renderWorkout('Saturday'));
+        sundayBtn.addEventListener('click', () => renderWorkout('Sunday'));
+        
+        // Handle initial authentication state
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                userIdContainer.textContent = `User ID: ${userId}`;
+                loadingIndicator.classList.add('hidden');
+                fetchHistory(); // Start listening to history changes
+            } else {
+                // Sign in with custom token if available, otherwise anonymously
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Firebase auth error:", error);
+                    showMessage("Authentication failed. Please check the console for details.");
+                }
+            }
+        });
+
+    </script>
+</body>
+</html>
